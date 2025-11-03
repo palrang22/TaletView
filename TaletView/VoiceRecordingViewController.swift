@@ -195,7 +195,7 @@ final class VoiceRecordingViewController: UIViewController {
         updateUIForCurrentPhase()
     }
     
-    // MARK: - Logic
+    // MARK: - Methods
     private func updateUIForCurrentPhase() {
         switch currentPhase {
         case .normal:
@@ -207,7 +207,7 @@ final class VoiceRecordingViewController: UIViewController {
         }
     }
     
-    // MARK: Phase에 따른 UI Update 로직
+    // MARK: Phase에 따른 UI Update methods
     private func updateUIForNormalPhase() {
         print("updateUIForNormalPhase 호출됨")
         topOrangeLabel.text = "목소리를 듣고 따라해보세요."
@@ -215,24 +215,25 @@ final class VoiceRecordingViewController: UIViewController {
         sentenceContainerView.layer.borderColor = UIColor.orange.cgColor
         recordButtonContainerView.layer.borderColor = UIColor.white.cgColor
         
-        sentenceLabel2.isHidden = false
-        sentenceForeignLabel2.isHidden = false
-        recordButton.isHidden = false
-        recordStartBubble.isHidden = false
         waveformImageView.isHidden = true
         waveformImageView2.isHidden = true
-        recordedBubbleImageView.isHidden = true
-        
         playPauseButton.isHidden = true
         progressSlider.isHidden = true
         trashButton.isHidden = true
         recordedBubbleImageView.isHidden = true
         
+        // 높이 제약 재설정
         recordContainerHeightConstraint?.update(offset: 333)
         UIView.animate(withDuration: 0.3) { [weak self] in
-            self?.view.layoutIfNeeded()
+            self?.scrollView.layoutIfNeeded()
+        } completion: { [weak self] _ in
+            self?.sentenceLabel2.isHidden = false
+            self?.sentenceForeignLabel2.isHidden = false
+            self?.recordButton.isHidden = false
+            self?.recordStartBubble.isHidden = false
         }
         
+        recordStartBubble.transform = .identity
         startBubbleAnimation()
     }
         
@@ -280,6 +281,7 @@ final class VoiceRecordingViewController: UIViewController {
         nextButton.backgroundColor = .orange
         nextButton.isEnabled = false
         
+        // 높이 제약 재설정
         recordButtonContainerView.snp.updateConstraints {
             $0.height.equalTo(100)
         }
@@ -294,7 +296,7 @@ final class VoiceRecordingViewController: UIViewController {
         recordButton.layer.removeAllAnimations()
     }
     
-    // MARK: RecordButton, Bubble Animation logic
+    // MARK: RecordButton, Bubble Animation
     private func startBubbleAnimation() {
         let targetBubble = currentPhase == .normal ? recordStartBubble : recordedBubbleImageView
         
@@ -304,15 +306,36 @@ final class VoiceRecordingViewController: UIViewController {
     }
     
     private func startRecordButtonAnimation() {
-        let pulse = CABasicAnimation(keyPath: "transform.scale")
-            pulse.fromValue = 1.0
-            pulse.toValue = 1.1
-            pulse.duration = 0.5
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            recordButton.layer.add(pulse, forKey: "pulse")
-    }
+        let targetButton = recordButton
         
+        UIView.animate(withDuration: 1.0, delay: 0, options: [.repeat, .autoreverse, .allowUserInteraction]) {
+            targetButton.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
+        }
+    }
+    
+    
+    // MARK: 버튼 Action 설정
+    private func setupActions() {
+        recordButton.addAction(UIAction { [weak self] _ in
+            self?.handleRecordButtonTap()
+            print("recordButton tapped")
+        }, for: .touchUpInside)
+        
+        nextButton.addAction(UIAction { [weak self] _ in
+            self?.goToNextSentence()
+        }, for: .touchUpInside)
+        
+        playPauseButton.addAction(UIAction { [weak self] _ in
+            self?.updatePlayStopButton()
+        }, for: .touchUpInside)
+        
+        trashButton.addAction(UIAction { [weak self] _ in
+            self?.showTrashAlert()
+        }, for: .touchUpInside)
+    }
+    
+    
+    // MARK: 기타 메서드
     private func handleRecordButtonTap() {
         switch currentPhase {
         case .normal:
@@ -346,29 +369,52 @@ final class VoiceRecordingViewController: UIViewController {
         progressBar3.backgroundColor = currentStep >= 3 ? .systemOrange : .lightGray.withAlphaComponent(0.3)
     }
         
-    private func showExitAlert() {
+    private func showTrashAlert() {
         let alert = CustomAlert(
             title: "목소리를 삭제하고 다시 녹음하시겠습니까?",
             message: nil,
             cancelButtonTitle: "취소",
             confirmButtonTitle: "네",
             onConfirm: { [weak self] in
-                // 다시 녹음 - Normal Phase로 돌아가기
+                // TODO: 실제 녹음 삭제 메서드 연결
                 self?.currentPhase = .normal
+                self?.isPlaying = false
             }
         )
         alert.show(in: self)
     }
+    
+    private func updatePlayStopButton() {
+        isPlaying.toggle()
         
-    private func setupActions() {
-        recordButton.addAction(UIAction { [weak self] _ in
-            self?.handleRecordButtonTap()
-            print("recordButton tapped")
-        }, for: .touchUpInside)
+        if isPlaying {
+            // 재생 중 -> 일시정지 아이콘으로 변경
+            playPauseButton.setImage(UIImage.stopButton, for: .normal)
+            // TODO: 실제 오디오 재생 시작
+            startProgressAnimation()
+        } else {
+            // 일시정지 -> 재생 아이콘으로 변경
+            playPauseButton.setImage(UIImage.playButton, for: .normal)
+            // TODO: 실제 오디오 일시정지
+            stopProgressAnimation()
+        }
+    }
+    
+    private func startProgressAnimation() {
+        let remainingTime = recordedDuration - TimeInterval(progressSlider.value)
         
-        nextButton.addAction(UIAction { [weak self] _ in
-            self?.goToNextSentence()
-        }, for: .touchUpInside)
+        UIView.animate(withDuration: remainingTime, delay: 0, options: .curveLinear) { [weak self] in
+            guard let self = self else { return }
+            self.progressSlider.setValue(Float(self.recordedDuration), animated: true)
+        } completion: { [weak self] _ in
+            self?.isPlaying = false
+            self?.playPauseButton.setImage(UIImage.playButton, for: .normal)
+            self?.progressSlider.setValue(0, animated: false)
+        }
+    }
+
+    private func stopProgressAnimation() {
+        progressSlider.layer.removeAllAnimations()
     }
     
     // MARK: - Bind
